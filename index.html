@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try-On Commerce — see it on you before you buy</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 960px; margin: 0 auto; padding: 24px; color: #222; }
+  h1 { font-size: 22px; } .sub { color: #666; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { border: 1px solid #ddd; border-radius: 12px; padding: 12px; }
+  .card img { width: 100%; border-radius: 8px; display: block; }
+  .catalog { display: flex; gap: 8px; flex-wrap: wrap; }
+  .catalog button { border: 2px solid transparent; padding: 0; border-radius: 8px; cursor: pointer; background: none; }
+  .catalog button.sel { border-color: #111; }
+  .catalog img { width: 96px; height: 120px; object-fit: cover; border-radius: 8px; display: block; }
+  input[type=url] { width: 100%; padding: 8px; margin: 6px 0; box-sizing: border-box; }
+  button.cta { background: #111; color: #fff; border: 0; padding: 12px 20px; border-radius: 8px; font-size: 16px; cursor: pointer; }
+  button.cta:disabled { opacity: .5; cursor: wait; }
+  #status { color: #666; min-height: 1.4em; }
+  #result { max-width: 100%; border-radius: 12px; }
+</style>
+</head>
+<body>
+<h1>Try-On Commerce</h1>
+<p class="sub">Pick a garment, see it on you — virtual try-on for small fashion sellers. Powered by Clothsy AI.</p>
+
+<div class="grid">
+  <div class="card">
+    <h3>1 · Your photo</h3>
+    <input type="url" id="personUrl" value="https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?q=80&w=1200&auto=format&fit=crop">
+    <img id="personPreview" src="https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?q=80&w=1200&auto=format&fit=crop" alt="person">
+    <h3>2 · Pick a garment</h3>
+    <div class="catalog" id="catalog"></div>
+    <p><button class="cta" id="tryBtn">Try it on</button> <span id="credits"></span></p>
+    <p id="status"></p>
+  </div>
+  <div class="card">
+    <h3>Result</h3>
+    <p class="sub" id="resultHint">Your try-on will appear here.</p>
+    <img id="result" alt="" style="display:none">
+  </div>
+</div>
+
+<script>
+const GARMENTS = [
+  { name: "Leather jacket", price: "$89", url: "https://images.unsplash.com/photo-1551028719-00167b16eac5?q=80&w=1200&auto=format&fit=crop" },
+  { name: "Knit sweater", price: "$52", url: "https://images.unsplash.com/photo-1576871337622-98d48d1cf531?q=80&w=1200&auto=format&fit=crop" },
+  // NOTE: denim jacket preset removed 2026-12-06 R1286 — API returned status "failed"
+  // for photo-1576995853123-5a10305d93c0 (not a clean garment shot). Only verified
+  // garments stay in the catalog; add a new one only after a successful test.
+];
+let selected = GARMENTS[0];
+const cat = document.getElementById("catalog");
+GARMENTS.forEach((g, i) => {
+  const b = document.createElement("button");
+  b.innerHTML = `<img src="${g.url}" alt="${g.name}"><div>${g.name} · ${g.price}</div>`;
+  if (i === 0) b.classList.add("sel");
+  b.onclick = () => { selected = g; document.querySelectorAll(".catalog button").forEach(x => x.classList.remove("sel")); b.classList.add("sel"); };
+  cat.appendChild(b);
+});
+document.getElementById("personUrl").addEventListener("change", e => {
+  document.getElementById("personPreview").src = e.target.value;
+});
+fetch("/api/credits").then(r => r.json()).then(d => {
+  document.getElementById("credits").textContent = d.credits != null ? `(${d.credits} try-on credits left)` : "";
+}).catch(() => {});
+document.getElementById("tryBtn").onclick = async () => {
+  const btn = document.getElementById("tryBtn");
+  const status = document.getElementById("status");
+  btn.disabled = true;
+  status.textContent = "Generating your try-on… usually ~20 seconds.";
+  try {
+    const r = await fetch("/api/tryon", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ personUrl: document.getElementById("personUrl").value, garmentUrl: selected.url, title: "Try-On Commerce - " + selected.name }) });
+    const d = await r.json();
+    if (d.resultUrl) {
+      const img = document.getElementById("result");
+      img.src = d.resultUrl; img.style.display = "block";
+      document.getElementById("resultHint").textContent = `${selected.name} · ${selected.price} — generated in ${(d.ms / 1000).toFixed(0)}s`;
+      status.textContent = "Done.";
+    } else {
+      status.textContent = "Try-on status: " + (d.status || d.error || "unknown");
+    }
+  } catch (e) { status.textContent = "Error: " + e.message; }
+  btn.disabled = false;
+};
+</script>
+</body>
+</html>
